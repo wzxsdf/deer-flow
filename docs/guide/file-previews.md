@@ -9,6 +9,9 @@ message draft are retained. File cards share format icons and preserve extension
 in long filenames. Sent attachments open in the right-hand artifact panel.
 Single-file downloads show preparation and retry feedback while preventing duplicate
 requests. Unsupported formats offer the original file for download.
+Failed binary previews cancel unread response bodies. A **Load full file** request
+that still returns partial content keeps the preview marked as incomplete and
+does not establish an editing baseline.
 Public Showcase files keep their standalone viewer and download controls available
 without requiring sign-in.
 

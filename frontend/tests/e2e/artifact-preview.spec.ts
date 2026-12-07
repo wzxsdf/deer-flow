@@ -665,59 +665,93 @@ test.describe("Artifact preview stability", () => {
     ).toBeVisible();
   });
 
-  test("loads a large code artifact only after explicit confirmation", async ({
-    page,
-  }) => {
-    mockLangGraphAPI(page, {
-      threads: [
-        {
-          thread_id: LARGE_JSON_THREAD_ID,
-          title: "Large artifact preview",
-          messages: presentFilesMessages(LARGE_JSON_ARTIFACT_PATH),
-          artifacts: [LARGE_JSON_ARTIFACT_PATH],
-        },
-      ],
-    });
-    const ranges: Array<string | undefined> = [];
-    await page.route(
-      `**/api/threads/${LARGE_JSON_THREAD_ID}/artifacts/mnt/user-data/outputs/large-report.json`,
-      (route) => {
-        const range = route.request().headers().range;
-        ranges.push(range);
-        if (range) {
-          const body = '{"preview":"PARTIAL_FILE_MARKER"}';
+  for (const partialFull of [false, true]) {
+    test(`loads a large code artifact only after explicit confirmation (partial response: ${partialFull})`, async ({
+      page,
+    }) => {
+      mockLangGraphAPI(page, {
+        threads: [
+          {
+            thread_id: LARGE_JSON_THREAD_ID,
+            title: "Large artifact preview",
+            messages: presentFilesMessages(LARGE_JSON_ARTIFACT_PATH),
+            artifacts: [LARGE_JSON_ARTIFACT_PATH],
+          },
+        ],
+      });
+      const ranges: Array<string | undefined> = [];
+      await page.route(
+        `**/api/threads/${LARGE_JSON_THREAD_ID}/artifacts/mnt/user-data/outputs/large-report.json`,
+        (route) => {
+          const range = route.request().headers().range;
+          ranges.push(range);
+          if (range) {
+            const body = '{"preview":"PARTIAL_FILE_MARKER"}';
+            return route.fulfill({
+              status: 206,
+              contentType: "application/json",
+              headers: {
+                "Content-Range": `bytes 0-${Buffer.byteLength(body) - 1}/2000000`,
+              },
+              body,
+            });
+          }
+          if (partialFull) {
+            const body = '{"preview":"STILL_PARTIAL_FILE_MARKER"}';
+            return route.fulfill({
+              status: 206,
+              contentType: "application/json",
+              headers: {
+                "Content-Range": `bytes 0-${Buffer.byteLength(body) - 1}/2000000`,
+                ETag: `"${"a".repeat(64)}"`,
+              },
+              body,
+            });
+          }
           return route.fulfill({
-            status: 206,
+            status: 200,
             contentType: "application/json",
-            headers: {
-              "Content-Range": `bytes 0-${Buffer.byteLength(body) - 1}/2000000`,
-            },
-            body,
+            headers: { ETag: `"${"a".repeat(64)}"` },
+            body: '{"complete":"FULL_FILE_MARKER"}',
           });
-        }
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: '{"complete":"FULL_FILE_MARKER"}',
-        });
-      },
-    );
+        },
+      );
 
-    await page.goto(`/workspace/chats/${LARGE_JSON_THREAD_ID}`);
-    await expect(page.getByText("large-report.json").first()).toBeVisible({
-      timeout: 15_000,
+      await page.goto(`/workspace/chats/${LARGE_JSON_THREAD_ID}`);
+      await expect(page.getByText("large-report.json").first()).toBeVisible({
+        timeout: 15_000,
+      });
+      await page.getByText("large-report.json").first().click();
+
+      const artifactsPanel = page.locator("#artifacts");
+      await expect(
+        artifactsPanel.getByText(/PARTIAL_FILE_MARKER/),
+      ).toBeVisible();
+      await expect(artifactsPanel.locator(".cm-editor")).toHaveCount(0);
+      await artifactsPanel
+        .getByRole("button", { name: "Load full file" })
+        .click();
+      if (partialFull) {
+        await expect(
+          artifactsPanel.getByText(/STILL_PARTIAL_FILE_MARKER/),
+        ).toBeVisible();
+        await expect(
+          artifactsPanel.getByRole("button", { name: "Load full file" }),
+        ).toBeVisible();
+        await expect(
+          artifactsPanel.getByRole("button", { name: "Edit", exact: true }),
+        ).toHaveCount(0);
+      } else {
+        await expect(
+          artifactsPanel.getByText(/FULL_FILE_MARKER/),
+        ).toBeVisible();
+        await expect(
+          artifactsPanel.getByRole("button", { name: "Edit", exact: true }),
+        ).toBeVisible();
+      }
+      expect(ranges).toEqual(["bytes=0-1048575", undefined]);
     });
-    await page.getByText("large-report.json").first().click();
-
-    const artifactsPanel = page.locator("#artifacts");
-    await expect(artifactsPanel.getByText(/PARTIAL_FILE_MARKER/)).toBeVisible();
-    await expect(artifactsPanel.locator(".cm-editor")).toHaveCount(0);
-    await artifactsPanel
-      .getByRole("button", { name: "Load full file" })
-      .click();
-    await expect(artifactsPanel.getByText(/FULL_FILE_MARKER/)).toBeVisible();
-    expect(ranges).toEqual(["bytes=0-1048575", undefined]);
-  });
+  }
 
   test("keeps an opened presented artifact in the header dropdown", async ({
     page,

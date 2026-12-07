@@ -44,6 +44,7 @@ export function parseContentRange(value: string | null) {
   const match = value?.match(/^bytes (?:(\d+)-(\d+)|\*)\/(\d+)$/);
   if (!match) return undefined;
   return {
+    start: match[1] === undefined ? undefined : Number(match[1]),
     end: match[2] === undefined ? undefined : Number(match[2]),
     total: Number(match[3]),
   };
@@ -92,10 +93,10 @@ export async function loadArtifactContent({
 
   const bytes = await response.arrayBuffer();
   const truncated =
-    !full &&
     response.status === 206 &&
-    (contentRange?.end === undefined ||
-      contentRange.total > contentRange.end + 1);
+    (contentRange?.start !== 0 ||
+      contentRange.end === undefined ||
+      contentRange.total !== contentRange.end + 1);
   // A bounded text excerpt may end partway through an encoded character.
   const isSvg = getFileExtension(filepath) === "svg";
   const bom =

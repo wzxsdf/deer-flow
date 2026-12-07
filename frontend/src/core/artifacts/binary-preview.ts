@@ -18,7 +18,11 @@ export async function readPreviewFile(
 ): Promise<{ bytes: ArrayBuffer; etag: string | null }> {
   signal.throwIfAborted();
   const response = await fetch(url, { signal, cache: "no-store" });
-  if (!response.ok) throw new Error(`Preview unavailable (${response.status})`);
+  if (!response.ok) {
+    // Release unread error bodies without replacing the original HTTP error.
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`Preview unavailable (${response.status})`);
+  }
   const size = Number(response.headers.get("content-length"));
   if (size > MAX_BINARY_PREVIEW_BYTES) {
     await response.body?.cancel();

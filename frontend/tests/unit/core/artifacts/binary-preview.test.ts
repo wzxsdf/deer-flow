@@ -40,13 +40,16 @@ test("preserves the Gateway ETag alongside bounded bytes", async () => {
   expect(new Uint8Array(result.bytes)).toEqual(new Uint8Array([4, 5]));
 });
 
-test("rejects authorization errors without consuming their body", async () => {
-  const response = new Response("private", { status: 403 });
+test.each([403, 500])("cleans up HTTP %s error bodies", async (status) => {
+  const cancel = rs.fn(async () => {
+    if (status === 500) throw new Error("Cleanup failed");
+  });
+  const response = new Response(new ReadableStream({ cancel }), { status });
   rs.spyOn(globalThis, "fetch").mockResolvedValue(response);
   await expect(
     readPreviewFile("/file", new AbortController().signal),
-  ).rejects.toThrow("403");
-  expect(response.bodyUsed).toBe(false);
+  ).rejects.toThrow(String(status));
+  expect(cancel).toHaveBeenCalledTimes(1);
 });
 
 test("cancels a declared oversized response before reading it", async () => {

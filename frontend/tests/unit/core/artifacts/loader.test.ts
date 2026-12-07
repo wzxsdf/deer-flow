@@ -46,11 +46,11 @@ describe("loadArtifactContent", () => {
     );
   });
 
-  it("requests only the preview byte budget and reports truncation", async () => {
+  it.each([false, true])("keeps partial reads (full=%s)", async (full) => {
     const bytes = new TextEncoder().encode("preview");
     const fetchMock = rs.fn(async (_url: string, init?: RequestInit) => {
       expect(new Headers(init?.headers).get("Range")).toBe(
-        `bytes=0-${ARTIFACT_PREVIEW_MAX_BYTES - 1}`,
+        full ? null : `bytes=0-${ARTIFACT_PREVIEW_MAX_BYTES - 1}`,
       );
       expect(init?.credentials).toBe("include");
       return new Response(bytes, {
@@ -65,6 +65,7 @@ describe("loadArtifactContent", () => {
     const result = await loadArtifactContent({
       filepath: "/mnt/user-data/outputs/large.txt",
       threadId: "thread-1",
+      full,
     });
 
     expect(result.content).toBe("preview");
@@ -72,6 +73,31 @@ describe("loadArtifactContent", () => {
     expect(result.totalBytes).toBe(2_000_000);
     expect(result.sha256).toBeUndefined();
   });
+
+  it.each([
+    ["bytes 0-7/8", false],
+    ["bytes 4-7/8", true],
+    ["bytes 0-8/8", true],
+    [null, true],
+  ] as const)(
+    "classifies a full read with Content-Range %s",
+    async (range, truncated) => {
+      rs.spyOn(globalThis, "fetch").mockResolvedValue(
+        new Response(range === "bytes 4-7/8" ? "lete" : "complete", {
+          status: 206,
+          headers: range ? { "Content-Range": range } : {},
+        }),
+      );
+      const result = await loadArtifactContent({
+        filepath: "/mnt/user-data/outputs/report.txt",
+        threadId: "thread-1",
+        full: true,
+      });
+      expect(result.truncated).toBe(truncated);
+      if (truncated) expect(result.sha256).toBeUndefined();
+      else expect(result.sha256).toHaveLength(64);
+    },
+  );
 
   it("loads and revisions the full file only when explicitly requested", async () => {
     const fetchMock = rs.fn(async (_url: string, init?: RequestInit) => {
